@@ -1,65 +1,166 @@
 package com.example.practica_hacktn1.service;
 
-import org.springframework.stereotype.Service;
+import com.example.practica_hacktn1.dto.AuthResponse;
 import com.example.practica_hacktn1.dto.LoginRequest;
 import com.example.practica_hacktn1.dto.RegisterRequest;
+import com.example.practica_hacktn1.dto.UserResponse;
 import com.example.practica_hacktn1.model.User;
 import com.example.practica_hacktn1.repository.UserRepository;
 import com.example.practica_hacktn1.security.JwtService;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AuthService {
-    @Autowired private UserRepository userRepository;
-    @Autowired private PasswordEncoder passwordEncoder;
-    @Autowired private JwtService jwtService;
-    @Autowired private AuthenticationManager authenticationManager;
 
-    public User register(RegisterRequest request) {
-        // 1. Validación de Username: 3-30 caracteres, alfanumérico + _ y .
-        if (request.getUsername() == null || !request.getUsername().matches("^[a-zA-Z0-9._]{3,30}$")) {
-            throw new RuntimeException("Username inválido: debe tener entre 3 y 30 caracteres alfanuméricos.");
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
+    private final AuthenticationManager authenticationManager;
+
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService,
+            AuthenticationManager authenticationManager
+    ) {
+        this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtService = jwtService;
+        this.authenticationManager = authenticationManager;
+    }
+
+    public UserResponse register(RegisterRequest request) {
+        validateRegisterRequest(request);
+
+        String role = request.getRole().trim().toUpperCase();
+        String branch = request.getBranch();
+
+        if ("CENTRAL".equals(role)) {
+            branch = null;
         }
 
-        // 2. Validación de Email: formato válido
-        if (request.getEmail() == null || !request.getEmail().contains("@")) {
-            throw new RuntimeException("Email inválido.");
-        }
-
-        // 3. Validación de Password: mínimo 8 caracteres
-        if (request.getPassword() == null || request.getPassword().length() < 8) {
-            throw new RuntimeException("El password debe tener al menos 8 caracteres.");
-        }
-
-        // 4. Validación de Role y Branch (Regla de negocio crítica)
-        if ("BRANCH".equals(request.getRole())) {
-            if (request.getBranch() == null || request.getBranch().isEmpty()) {
-                throw new RuntimeException("La sucursal (branch) es obligatoria para usuarios BRANCH.");
-            }
-        } else if ("CENTRAL".equals(request.getRole())) {
-            request.setBranch(null); // Aseguramos que sea null si es CENTRAL
-        } else {
-            throw new RuntimeException("El rol debe ser CENTRAL o BRANCH.");
+        if ("BRANCH".equals(role)) {
+            branch = branch.trim();
         }
 
         User user = new User();
-        user.setUsername(request.getUsername());
-        user.setEmail(request.getEmail());
+        user.setUsername(request.getUsername().trim());
+        user.setEmail(request.getEmail().trim());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setRole(request.getRole());
-        user.setBranch(request.getBranch());
+        user.setRole(role);
+        user.setBranch(branch);
 
-        return userRepository.save(user);
+        User savedUser = userRepository.save(user);
+
+        return UserResponse.fromUser(savedUser);
     }
 
-    public String authenticate(LoginRequest request) {
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword())
+    public AuthResponse login(LoginRequest request) {
+        if (request.getUsername() == null || request.getUsername().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El username es obligatorio.");
+        }
+
+        if (request.getPassword() == null || request.getPassword().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El password es obligatorio.");
+        }
+
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(
+                            request.getUsername(),
+                            request.getPassword()
+                    )
+            );
+        } catch (BadCredentialsException e) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Credenciales inválidas.");
+        }
+
+        User user = userRepository.findByUsername(request.getUsername())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Usuario no encontrado."
+                ));
+
+        String token = jwtService.generateToken(
+                user.getUsername(),
+                user.getRole(),
+                user.getBranch()
         );
-        User user = userRepository.findByUsername(request.getUsername()).orElseThrow();
-        return jwtService.generateToken(user.getUsername(), user.getRole());
+
+        return new AuthResponse(
+                token,
+                jwtService.getExpirationTimeSeconds(),
+                user.getRole(),
+                user.getBranch()
+        );
+    }
+
+    private void validateRegisterRequest(RegisterRequest request) {
+        if (request.getUsername() == null ||
+                !request.getUsername().matches("^[a-zA-Z0-9._]{3,30}$")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Username inválido. Debe tener entre 3 y 30 caracteres y solo puede contener letras, números, punto y guion bajo."
+            );
+        }
+
+        if (request.getEmail() == null ||
+                !request.getEmail().matches("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Email inválido."
+            );
+        }
+
+        if (request.getPassword() == null || request.getPassword().length() < 8) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "El password debe tener al menos 8 caracteres."
+            );
+        }
+
+        if (request.getRole() == null || request.getRole().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "El role es obligatorio."
+            );
+        }
+
+        String role = request.getRole().trim().toUpperCase();
+
+        if (!role.equals("CENTRAL") && !role.equals("BRANCH")) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "El role debe ser CENTRAL o BRANCH."
+            );
+        }
+
+        if (role.equals("BRANCH") &&
+                (request.getBranch() == null || request.getBranch().isBlank())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "La sucursal es obligatoria para usuarios BRANCH."
+            );
+        }
+
+        if (userRepository.existsByUsername(request.getUsername().trim())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "El username ya existe."
+            );
+        }
+
+        if (userRepository.existsByEmail(request.getEmail().trim())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "El email ya existe."
+            );
+        }
     }
 }
