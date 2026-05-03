@@ -1,11 +1,23 @@
 package com.example.practica_hacktn1.dto;
 
-public class UserRegistrationRequest {
+public class RegisterRequest {
+
     private String username;
     private String email;
     private String password;
     private String role;
     private String branch;
+
+    public RegisterRequest() {
+    }
+
+    public RegisterRequest(String username, String email, String password, String role, String branch) {
+        this.username = username;
+        this.email = email;
+        this.password = password;
+        this.role = role;
+        this.branch = branch;
+    }
 
     public String getUsername() {
         return username;
