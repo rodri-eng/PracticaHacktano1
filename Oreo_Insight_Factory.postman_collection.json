@@ -1,0 +1,93 @@
+{
+  "info": {
+    "name": "Oreo Insight Factory - Hackathon",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "centralToken", "value": "" },
+    { "key": "branchToken", "value": "" },
+    { "key": "saleId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Register CENTRAL",
+      "event": [{"listen": "test", "script": {"exec": ["pm.test(\"Status 201\", function () { pm.response.to.have.status(201); });"]}}],
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/auth/register",
+        "body": {"mode": "raw", "raw": "{\"username\": \"oreo.admin\", \"email\": \"admin@oreo.com\", \"password\": \"Oreo1234\", \"role\": \"CENTRAL\"}"}
+      }
+    },
+    {
+      "name": "2. Login CENTRAL",
+      "event": [{"listen": "test", "script": {"exec": ["pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });", "pm.environment.set(\"centralToken\", pm.response.json().token);"]}}],
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/auth/login",
+        "body": {"mode": "raw", "raw": "{\"username\": \"oreo.admin\", \"password\": \"Oreo1234\"}"}
+      }
+    },
+    {
+      "name": "3. Register BRANCH",
+      "event": [{"listen": "test", "script": {"exec": ["pm.test(\"Status 201\", function () { pm.response.to.have.status(201); });"]}}],
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/auth/register",
+        "body": {"mode": "raw", "raw": "{\"username\": \"miraflores.user\", \"email\": \"mira@oreo.com\", \"password\": \"Oreo1234\", \"role\": \"BRANCH\", \"branch\": \"Miraflores\"}"}
+      }
+    },
+    {
+      "name": "4. Login BRANCH",
+      "event": [{"listen": "test", "script": {"exec": ["pm.test(\"Status 200\", function () { pm.response.to.have.status(200); });", "pm.environment.set(\"branchToken\", pm.response.json().token);"]}}],
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/auth/login",
+        "body": {"mode": "raw", "raw": "{\"username\": \"miraflores.user\", \"password\": \"Oreo1234\"}"}
+      }
+    },
+    {
+      "name": "5. Crear Venta (CENTRAL)",
+      "event": [{"listen": "test", "script": {"exec": ["pm.test(\"Status 201\", function () { pm.response.to.have.status(201); });", "if(pm.response.code === 201) { pm.environment.set(\"saleId\", pm.response.json().id); }"]}}],
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{centralToken}}"}
+        ],
+        "url": "{{baseUrl}}/sales",
+        "body": {"mode": "raw", "raw": "{\"sku\": \"OREO_CLASSIC_12\", \"units\": 25, \"price\": 1.99, \"branch\": \"Miraflores\", \"soldAt\": \"2025-09-01T10:30:00Z\"}"}
+      }
+    },
+    {
+      "name": "6. Solicitar Resumen Semanal Asíncrono",
+      "event": [{"listen": "test", "script": {"exec": ["pm.test(\"Status 202 Accepted\", function () { pm.response.to.have.status(202); });", "pm.test(\"Tiene requestId\", function () { pm.expect(pm.response.json().requestId).to.not.be.undefined; });"]}}],
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{branchToken}}"}
+        ],
+        "url": "{{baseUrl}}/sales/summary/weekly",
+        "body": {"mode": "raw", "raw": "{\"from\": \"2025-09-01\", \"to\": \"2025-09-07\", \"branch\": \"Miraflores\", \"emailTo\": \"gerente@oreo.com\"}"}
+      }
+    },
+    {
+      "name": "7. Crear Venta Otra Sucursal (Debe fallar - 403)",
+      "event": [{"listen": "test", "script": {"exec": ["pm.test(\"Status 403 Forbidden\", function () { pm.response.to.have.status(403); });"]}}],
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "Content-Type", "value": "application/json"},
+          {"key": "Authorization", "value": "Bearer {{branchToken}}"}
+        ],
+        "url": "{{baseUrl}}/sales",
+        "body": {"mode": "raw", "raw": "{\"sku\": \"OREO_THINS\", \"units\": 30, \"price\": 2.19, \"branch\": \"San Isidro\", \"soldAt\": \"2025-09-02T10:30:00Z\"}"}
+      }
+    }
+  ]
+}
